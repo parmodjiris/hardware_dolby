@@ -58,7 +58,8 @@ class DolbyEffectService : Service() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
             val isActive = configs?.any { it.isActive } == true
             if (isActive) {
-                repository.applySavedState()
+                runCatching { repository.applySavedState() }
+                    .onFailure { Log.e(TAG, "Failed to apply saved state on playback", it) }
             }
         }
     }
@@ -67,19 +68,21 @@ class DolbyEffectService : Service() {
         super.onCreate()
         repository = DolbyRepository(this)
         deviceStateManager = DeviceStateManager(this)
-        val currentDevice = getCurrentOutputDevice()
-        if (currentDevice != null) {
-            previousActiveDevice = currentDevice
-            if (isDeviceStateMemoryEnabled) {
-                val key = deviceStateManager.deviceKey(currentDevice)
-                val restored = deviceStateManager.restoreSnapshot(key, repository)
-                if (!restored) repository.applySavedState()
+        runCatching {
+            val currentDevice = getCurrentOutputDevice()
+            if (currentDevice != null) {
+                previousActiveDevice = currentDevice
+                if (isDeviceStateMemoryEnabled) {
+                    val key = deviceStateManager.deviceKey(currentDevice)
+                    val restored = deviceStateManager.restoreSnapshot(key, repository)
+                    if (!restored) repository.applySavedState()
+                } else {
+                    repository.applySavedState()
+                }
             } else {
                 repository.applySavedState()
             }
-        } else {
-            repository.applySavedState()
-        }
+        }.onFailure { Log.e(TAG, "Failed to initialize Dolby state on create", it) }
 
         StudioEngine.init(this)
 
@@ -155,21 +158,27 @@ class DolbyEffectService : Service() {
         "name=$productName,type=$type,id=$id,address=$address,isSink=$isSink"
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        repository.applySavedState()
+        runCatching { repository.applySavedState() }
+            .onFailure { Log.e(TAG, "Failed to apply saved state on start", it) }
         return START_STICKY
     }
 
     override fun onDestroy() {
         super.onDestroy()
         if (isDeviceStateMemoryEnabled) {
-            previousActiveDevice?.let { device ->
-                val key = deviceStateManager.deviceKey(device)
-                deviceStateManager.saveSnapshot(key, repository)
-            }
+            runCatching {
+                previousActiveDevice?.let { device ->
+                    val key = deviceStateManager.deviceKey(device)
+                    deviceStateManager.saveSnapshot(key, repository)
+                }
+            }.onFailure { Log.e(TAG, "Failed to save device snapshot on destroy", it) }
         }
-        audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
-        audioManager.unregisterAudioPlaybackCallback(playbackCallback)
+        runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
+        runCatching { audioManager.unregisterAudioPlaybackCallback(playbackCallback) }
         handler.removeCallbacksAndMessages(null)
+        if (::repository.isInitialized) {
+            runCatching { repository.close() }
+        }
         Log.d(TAG, "Dolby effect service destroyed")
     }
 

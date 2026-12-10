@@ -271,7 +271,9 @@ class AppProfileMonitorService : Service() {
         super.onDestroy()
         DolbyConstants.dlog(TAG, "Service destroyed")
         stopMonitoring()
-        dolbyRepository.close()
+        if (::dolbyRepository.isInitialized) {
+            runCatching { dolbyRepository.close() }
+        }
         hasOriginalProfile = false
     }
 

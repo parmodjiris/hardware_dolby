@@ -95,6 +95,9 @@ class DolbyNotificationListener : NotificationListenerService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (::dolbyRepository.isInitialized) {
+            runCatching { dolbyRepository.close() }
+        }
         DolbyConstants.dlog(TAG, "NotificationListener destroyed")
     }
 
